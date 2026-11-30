@@ -1,0 +1,6 @@
+{
+  "name": "Mots & Respect CM1",
+  "description": "Parcours interactif de français CM1 (Grammaire, Conjugaison, Orthographe, Lexique) : 68 leçons et 340 exercices ludiques pour apprendre le programme tout en luttant contre le harcèlement scolaire, 100 % anonyme et avec badges à débloquer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
