@@ -1,6 +1,11 @@
 import type { ThemeId, ThemeMeta } from '../types/curriculum';
+import heroBienveillanceImg from '../assets/images/hero_bienveillance_ecole_1796047264798.jpg';
+import themeGrammaireImg from '../assets/images/theme_grammaire_1796047264828.jpg';
+import themeConjugaisonImg from '../assets/images/theme_conjugaison_1796047265168.jpg';
+import themeOrthographeImg from '../assets/images/theme_orthographe_1796047266332.jpg';
+import themeLexiqueImg from '../assets/images/theme_lexique_1796047268788.jpg';
 
-export const HERO_IMAGE_URL = '/src/assets/images/hero_bienveillance_ecole_1796047264798.jpg';
+export const HERO_IMAGE_URL = heroBienveillanceImg;
 
 export const THEMES: ThemeMeta[] = [
   {
@@ -10,7 +15,7 @@ export const THEMES: ThemeMeta[] = [
     description:
       'Découvre les types de phrases, le verbe, le groupe nominal, les fonctions et les mots invariables à travers des situations de vie de classe.',
     chapterRange: 'Chapitres 1 à 16',
-    imageUrl: '/src/assets/images/theme_grammaire_1796047264828.jpg',
+    imageUrl: themeGrammaireImg,
     palette: {
       primary: '#65A30D',
       primaryHover: '#4D7C0F',
@@ -38,7 +43,7 @@ export const THEMES: ThemeMeta[] = [
     description:
       'Maîtrise les groupes verbaux, le présent, le futur, l’imparfait et le passé composé en conjuguant des actions d’entraide et de solidarité.',
     chapterRange: 'Chapitres 17 à 33',
-    imageUrl: '/src/assets/images/theme_conjugaison_1796047265168.jpg',
+    imageUrl: themeConjugaisonImg,
     palette: {
       primary: '#0D9488',
       primaryHover: '#0F766E',
@@ -66,7 +71,7 @@ export const THEMES: ThemeMeta[] = [
     description:
       'Travaille les sons, le genre, le nombre et les accords du verbe et de l’adjectif sur des textes dédiés au vivre-ensemble à l’école.',
     chapterRange: 'Chapitres 34 à 48',
-    imageUrl: '/src/assets/images/theme_orthographe_1796047266332.jpg',
+    imageUrl: themeOrthographeImg,
     palette: {
       primary: '#D97706',
       primaryHover: '#B45309',
@@ -93,7 +98,7 @@ export const THEMES: ThemeMeta[] = [
     description:
       'Explore les familles de mots, préfixes, suffixes, dictionnaire, champs lexicaux, synonymes, antonymes et homonymes pour mieux s’exprimer.',
     chapterRange: 'Chapitres 49 à 68',
-    imageUrl: '/src/assets/images/theme_lexique_1796047268788.jpg',
+    imageUrl: themeLexiqueImg,
     palette: {
       primary: '#DB2777',
       primaryHover: '#BE185D',
