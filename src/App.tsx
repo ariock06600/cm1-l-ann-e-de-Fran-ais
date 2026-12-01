@@ -1,175 +1,283 @@
 import { useEffect, useState } from 'react';
-import { ALL_CHAPTERS, CHAPTER_BY_ID } from './data/index';
-import type { AnonymousProgress, ThemeId } from './types/curriculum';
+import type {
+  BadgeInfo,
+  DomainDefinition,
+  DomainId,
+  MilestoneBadge,
+  StudentProgressState,
+} from './types/curriculum';
 import {
-  type ChapterResultSummary,
-  computeMilestoneBadges,
-} from './utils/exerciseEngine';
+  ALL_CHAPTERS,
+  DOMAINS,
+  MILESTONE_BADGES,
+  getChapterById,
+  getChaptersByDomain,
+  getDomainById,
+} from './data/curriculum';
 import {
-  clearAnonymousProgress,
-  loadAnonymousProgress,
-  mergeChapterResult,
-  saveAnonymousProgress,
+  clearProgressFromStorage,
+  loadProgressFromStorage,
+  saveProgressToStorage,
 } from './utils/storage';
-import { BadgesPage } from './components/BadgesPage';
-import { ChapterPage } from './components/ChapterPage';
-import { LandingPage } from './components/LandingPage';
-import { ThemeChaptersPage } from './components/ThemeChaptersPage';
-import { type ActiveRoute, TopBar } from './components/TopBar';
+import { markLessonAsRead, recordExerciseAttempt } from './utils/scoring';
+import { Header, type MainNavRoute } from './components/Header';
+import { HomeView } from './components/HomeView';
+import { DomainView } from './components/DomainView';
+import { ChapterView, type ChapterMode } from './components/ChapterView';
+import { ChaptersDirectoryView } from './components/ChaptersDirectoryView';
+import { BadgesView } from './components/BadgesView';
+import { ResourcesView } from './components/ResourcesView';
+import { BadgeUnlockModal } from './components/BadgeUnlockModal';
 
-const VALID_THEMES: ThemeId[] = ['grammaire', 'conjugaison', 'orthographe', 'lexique'];
+type AppRoute =
+  | { view: 'home' }
+  | { view: 'directory' }
+  | { view: 'badges' }
+  | { view: 'resources' }
+  | { view: 'domain'; domainId: DomainId }
+  | { view: 'chapter'; chapterId: string; mode: ChapterMode; exerciseIndex: number };
 
-function parseHashRoute(hash: string): ActiveRoute {
-  const cleaned = hash.replace(/^#\/?/, '').trim();
-  if (!cleaned) return { view: 'home' };
-
-  const parts = cleaned.split('/').filter(Boolean);
-  if (parts[0] === 'theme' && VALID_THEMES.includes(parts[1] as ThemeId)) {
-    return { view: 'theme', themeId: parts[1] as ThemeId };
-  }
-  if (parts[0] === 'chapitre') {
-    const id = Number(parts[1]);
-    if (Number.isInteger(id) && CHAPTER_BY_ID[id]) {
-      return { view: 'chapter', chapterId: id };
-    }
-  }
-  if (parts[0] === 'badges') {
-    return { view: 'badges' };
-  }
-  return { view: 'home' };
-}
-
-function serializeRoute(route: ActiveRoute): string {
-  switch (route.view) {
-    case 'home':
-      return '#/';
-    case 'theme':
-      return `#/theme/${route.themeId}`;
-    case 'chapter':
-      return `#/chapitre/${route.chapterId}`;
-    case 'badges':
-      return '#/badges';
-  }
+interface UnlockModalState {
+  chapterTitle: string;
+  badge: BadgeInfo;
+  domain: DomainDefinition;
+  xpEarned: number;
+  extraMilestones: MilestoneBadge[];
 }
 
 export default function App() {
-  const [route, setRoute] = useState<ActiveRoute>(() =>
-    typeof window !== 'undefined' ? parseHashRoute(window.location.hash) : { view: 'home' }
+  const [progress, setProgress] = useState<StudentProgressState>(() =>
+    loadProgressFromStorage(),
   );
-  const [progress, setProgress] = useState<AnonymousProgress>(() => loadAnonymousProgress());
+  const [route, setRoute] = useState<AppRoute>({ view: 'home' });
+  const [unlockModal, setUnlockModal] = useState<UnlockModalState | null>(null);
 
-  // Sync URL hash for dedicated lesson pages and natural Back/Forward navigation
   useEffect(() => {
-    const onHashChange = () => {
-      setRoute(parseHashRoute(window.location.hash));
-      window.scrollTo(0, 0);
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
+    saveProgressToStorage(progress);
+  }, [progress]);
 
-  const navigate = (next: ActiveRoute) => {
-    const nextHash = serializeRoute(next);
-    if (window.location.hash !== nextHash) {
-      window.location.hash = nextHash;
-    } else {
-      setRoute(next);
-    }
-    window.scrollTo(0, 0);
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleChapterCompleted = (chapterId: number, result: ChapterResultSummary) => {
-    setProgress((prev) => {
-      const updated = mergeChapterResult(prev, chapterId, result);
-      saveAnonymousProgress(updated);
-      return updated;
-    });
+  const handleMainNavigate = (nav: MainNavRoute) => {
+    setRoute({ view: nav });
+    scrollToTop();
+  };
+
+  const handleSelectDomain = (domainId: DomainId) => {
+    setRoute({ view: 'domain', domainId });
+    scrollToTop();
+  };
+
+  const handleOpenChapter = (
+    chapterId: string,
+    mode: ChapterMode = 'lesson',
+    exerciseIndex = 0,
+  ) => {
+    setProgress((prev) => markLessonAsRead(prev, chapterId).nextState);
+    setRoute({ view: 'chapter', chapterId, mode, exerciseIndex });
+    scrollToTop();
+  };
+
+  const handleContinue = () => {
+    if (progress.lastVisitedChapterId && getChapterById(progress.lastVisitedChapterId)) {
+      handleOpenChapter(progress.lastVisitedChapterId, 'lesson', 0);
+      return;
+    }
+    const firstIncomplete =
+      ALL_CHAPTERS.find((c) => !progress.chapters[c.id]?.badgeUnlocked) ?? ALL_CHAPTERS[0];
+    handleOpenChapter(firstIncomplete.id, 'lesson', 0);
+  };
+
+  const handleRecordExerciseResult = (
+    chapterId: string,
+    exerciseId: string,
+    score: number,
+    maxScore: number,
+  ) => {
+    const chapter = getChapterById(chapterId);
+    if (!chapter) {
+      return { xpEarned: 0, effortMessage: '' };
+    }
+    const domain = getDomainById(chapter.domainId)!;
+    const outcome = recordExerciseAttempt(
+      progress,
+      chapter,
+      exerciseId,
+      score,
+      maxScore,
+      ALL_CHAPTERS,
+      MILESTONE_BADGES,
+    );
+
+    setProgress(outcome.nextState);
+
+    if (outcome.newlyUnlockedChapterBadge) {
+      setUnlockModal({
+        chapterTitle: chapter.title,
+        badge: chapter.badge,
+        domain,
+        xpEarned: outcome.xpEarned,
+        extraMilestones: outcome.newlyUnlockedMilestones,
+      });
+    }
+
+    return {
+      xpEarned: outcome.xpEarned,
+      effortMessage: outcome.effortMessage,
+    };
   };
 
   const handleResetProgress = () => {
-    const cleared = clearAnonymousProgress();
-    setProgress(cleared);
+    setProgress(clearProgressFromStorage());
   };
 
-  const milestones = computeMilestoneBadges(ALL_CHAPTERS, progress);
-  const unlockedChapterBadges = Object.values(progress.chapters).filter(
-    (c) => c.unlockedBadge
-  ).length;
-  const unlockedMilestoneBadges = milestones.filter((m) => m.unlocked).length;
-  const totalBadgesUnlocked = unlockedChapterBadges + unlockedMilestoneBadges;
-  const totalStarsEarned = Object.values(progress.chapters).reduce(
-    (sum, c) => sum + c.stars,
-    0
-  );
-
-  const activeThemeId =
-    route.view === 'theme'
-      ? route.themeId
+  const hasStarted = progress.xp > 0 || progress.lastVisitedChapterId !== null;
+  const routeKey =
+    route.view === 'domain'
+      ? `domain-${route.domainId}`
       : route.view === 'chapter'
-      ? CHAPTER_BY_ID[route.chapterId]?.themeId
-      : undefined;
+        ? `chapter-${route.chapterId}`
+        : route.view;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
-      <TopBar
-        route={route}
-        activeThemeId={activeThemeId}
-        unlockedBadgeCount={totalBadgesUnlocked}
-        onNavigate={navigate}
+    <div className="min-h-screen flex flex-col bg-[#FAFBF8] text-[#18222F]">
+      <Header
+        activeRoute={route.view}
+        onNavigate={handleMainNavigate}
+        onContinue={handleContinue}
+        hasStarted={hasStarted}
       />
 
-      <div className="flex-1">
-        <div key={serializeRoute(route)} className="animate-page-enter">
+      <main className="flex-1">
+        <div key={routeKey} className="animate-page-enter">
           {route.view === 'home' && (
-              <LandingPage
+              <HomeView
+                domains={DOMAINS}
+                chapters={ALL_CHAPTERS}
                 progress={progress}
-                totalBadgesUnlocked={totalBadgesUnlocked}
-                totalStarsEarned={totalStarsEarned}
-                onSelectTheme={(themeId) => navigate({ view: 'theme', themeId })}
-                onNavigate={navigate}
+                onSelectDomain={handleSelectDomain}
+                onOpenBadges={() => handleMainNavigate('badges')}
               />
             )}
 
-            {route.view === 'theme' && (
-              <ThemeChaptersPage
-                themeId={route.themeId}
-                progress={progress}
-                onBackHome={() => navigate({ view: 'home' })}
-                onSelectChapter={(chapterId) => navigate({ view: 'chapter', chapterId })}
-              />
-            )}
+            {route.view === 'domain' && (() => {
+              const domain = getDomainById(route.domainId);
+              if (!domain) return null;
+              return (
+                <DomainView
+                  domain={domain}
+                  chapters={getChaptersByDomain(domain.id)}
+                  progress={progress}
+                  onBackHome={() => handleMainNavigate('home')}
+                  onSelectChapter={(chId) => handleOpenChapter(chId, 'lesson', 0)}
+                />
+              );
+            })()}
 
-            {route.view === 'chapter' && (
-              <ChapterPage
-                chapterId={route.chapterId}
+            {route.view === 'chapter' && (() => {
+              const chapter = getChapterById(route.chapterId);
+              const domain = chapter ? getDomainById(chapter.domainId) : undefined;
+              if (!chapter || !domain) return null;
+
+              return (
+                <ChapterView
+                  chapter={chapter}
+                  domain={domain}
+                  progress={progress}
+                  mode={route.mode}
+                  activeExerciseIndex={route.exerciseIndex}
+                  onChangeMode={(newMode) =>
+                    setRoute({
+                      view: 'chapter',
+                      chapterId: chapter.id,
+                      mode: newMode,
+                      exerciseIndex: route.exerciseIndex,
+                    })
+                  }
+                  onSelectExerciseIndex={(idx) =>
+                    setRoute({
+                      view: 'chapter',
+                      chapterId: chapter.id,
+                      mode: 'exercises',
+                      exerciseIndex: idx,
+                    })
+                  }
+                  onBackHome={() => handleMainNavigate('home')}
+                  onBackDomain={() => handleSelectDomain(domain.id)}
+                  onRecordResult={(exId, score, max) =>
+                    handleRecordExerciseResult(chapter.id, exId, score, max)
+                  }
+                />
+              );
+            })()}
+
+            {route.view === 'directory' && (
+              <ChaptersDirectoryView
+                domains={DOMAINS}
+                chapters={ALL_CHAPTERS}
                 progress={progress}
-                onBackToTheme={(themeId) => navigate({ view: 'theme', themeId })}
-                onSelectChapter={(chapterId) => navigate({ view: 'chapter', chapterId })}
-                onChapterCompleted={handleChapterCompleted}
-                onGoToBadges={() => navigate({ view: 'badges' })}
+                onSelectChapter={(chId) => handleOpenChapter(chId, 'lesson', 0)}
               />
             )}
 
             {route.view === 'badges' && (
-              <BadgesPage
+              <BadgesView
+                domains={DOMAINS}
+                chapters={ALL_CHAPTERS}
+                milestones={MILESTONE_BADGES}
                 progress={progress}
-                onBackHome={() => navigate({ view: 'home' })}
-                onSelectChapter={(chapterId) => navigate({ view: 'chapter', chapterId })}
+                onSelectChapter={(chId) => handleOpenChapter(chId, 'lesson', 0)}
                 onResetProgress={handleResetProgress}
               />
             )}
-        </div>
-      </div>
 
-      <footer className="mt-16 border-t border-slate-200 bg-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+          {route.view === 'resources' && (
+            <ResourcesView onBackHome={() => handleMainNavigate('home')} />
+          )}
+        </div>
+      </main>
+
+      <footer className="border-t border-[#E5E8E0] bg-white/70 mt-14">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-[#64748B]">
           <p>
-            Mots &amp; Respect CM1 · Programme complet de français &amp; prévention du harcèlement
-            scolaire
+            <strong className="font-semibold text-[#18222F]">Français et respect</strong> · créé par Pierre NdT
           </p>
-          <p>100 % anonyme · Numéro national d’écoute gratuit : 3018</p>
+          <div className="flex items-center gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleMainNavigate('resources')}
+              className="hover:text-[#18222F] underline-offset-2 hover:underline cursor-pointer"
+            >
+              Numéro d’écoute 3018 &amp; confidentialité
+            </button>
+            <button
+              type="button"
+              onClick={() => handleMainNavigate('badges')}
+              className="hover:text-[#18222F] underline-offset-2 hover:underline cursor-pointer"
+            >
+              Mes badges
+            </button>
+          </div>
         </div>
       </footer>
+
+      {unlockModal && (
+        <BadgeUnlockModal
+          open={true}
+          chapterTitle={unlockModal.chapterTitle}
+          badge={unlockModal.badge}
+          domain={unlockModal.domain}
+          xpEarned={unlockModal.xpEarned}
+          extraMilestones={unlockModal.extraMilestones}
+          onClose={() => setUnlockModal(null)}
+          onViewBadges={() => {
+            setUnlockModal(null);
+            handleMainNavigate('badges');
+          }}
+        />
+      )}
     </div>
   );
 }
