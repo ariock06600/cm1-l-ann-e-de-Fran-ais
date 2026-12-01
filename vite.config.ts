@@ -4,12 +4,17 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+const GH_PAGES_BASE = '/cm1-l-ann-e-de-Fran-ais/';
+
 export default defineConfig(() => {
   return {
-    base: './',
+    base: GH_PAGES_BASE,
     plugins: [
       react(),
       tailwindcss(),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -29,11 +34,12 @@ export default defineConfig(() => {
         name: 'fix-gh-pages-asset-paths',
         apply: 'build',
         generateBundle(_options, bundle) {
+          const baseNoSlash = GH_PAGES_BASE.slice(1);
           for (const file of Object.values(bundle)) {
             if (file.type === 'chunk') {
               file.code = file.code
-                .replace(/["']\/(assets\/aistudio\/)/g, '"$1')
-                .replace(/["']\/(src\/assets\/)/g, '"$1');
+                .replace(/(['"])\/(src\/assets\/[^'"]+)\1/g, `$1${baseNoSlash}$2$1`)
+                .replace(/(['"])\/(assets\/aistudio\/[^'"]+)\1/g, `$1${baseNoSlash}$2$1`);
             }
           }
         },
@@ -46,7 +52,10 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };
